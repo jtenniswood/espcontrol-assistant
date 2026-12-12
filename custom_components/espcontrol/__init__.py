@@ -19,6 +19,7 @@ from .panel_actions import async_register_panel_actions
 from .reminders import async_register_reminders
 from .retained_reminders import REMINDER_CLEANUP, REMINDER_DISPATCH, RetainedReminderQueue, reminder_store
 from .runtime import EspControlRuntime, async_delete_native_link_issue
+from .sensor_history import async_register_history
 from .services import async_register_catalog_action
 
 type EspControlConfigEntry = ConfigEntry[EspControlRuntime]
@@ -34,6 +35,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     legacy.async_setup()
     async_register_catalog_action(hass, async_register_catalog_check(hass))
     async_register_panel_actions(hass)
+    async_register_history(hass)
     async_register_reminders(hass)
     async_register_inventory_actions(hass)
     async_register_binding_check(hass)
