@@ -17,7 +17,8 @@ permissions:
 
 jobs:
   test:
-    runs-on: [self-hosted, linux]
+    # Give each Home Assistant environment a fresh runner for its dependency install.
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:

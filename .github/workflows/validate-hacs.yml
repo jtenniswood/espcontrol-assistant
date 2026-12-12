@@ -27,8 +27,7 @@ jobs:
       - uses: home-assistant/actions/hassfest@master
 
   validate-hacs:
-    # The self-hosted runner must have Docker available because hacs/action is a container action.
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     steps:
       - name: HACS validation
         uses: hacs/action@main
