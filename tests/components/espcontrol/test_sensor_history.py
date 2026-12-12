@@ -1,0 +1,86 @@
+"""Backfill graphs without putting HA credentials on a device."""
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from aiohttp import web
+from homeassistant.components.http import HomeAssistantView
+from homeassistant.core import SupportsResponse
+import pytest
+from test_panel_actions import add_panel, reset_mock_native_entries  # noqa: F401
+
+from custom_components.espcontrol.sensor_history import REQUEST, read_history, series
+
+END = 1800000000
+SENSOR = "sensor.test_power"
+
+
+def point(age, value):
+    return {"last_changed": datetime.fromtimestamp(END - age, UTC).isoformat(), "state": value}
+
+
+@pytest.mark.parametrize(("hours", "step", "count"), [(1, 60, 60), (6, 300, 72), (24, 1200, 72)])
+def test_series(hours, step, count):
+    rows = [point(4 * step, "-1"), point(3 * step, "unavailable"),
+            point(2 * step, "0"), point(step, "3.5")]
+    cells = series(rows, END, hours, "3.5").split(",")
+    assert len(cells) == count
+    assert cells[:5] == ["3.5", "0", "", "-1", ""]
+    assert series([point(3600, "1")], END, 1, "20") == ""
+    assert series([point(3600, "nan")], END, 1, "0") == ""
+    assert series([], END, hours, "20") == ""
+    assert series([point(10, "2"), point(30, "5")], END, hours, "5") == ""
+
+
+async def test_only_linked_requester_receives_samples(hass, reset_mock_native_entries):
+    await add_panel(hass, "aa:bb:cc:dd:ee:11", "test-panel")
+    entry = hass.config_entries.async_loaded_entries("espcontrol")[0]
+    native = entry.runtime_data.sources.device_id
+    hass.states.async_set(SENSOR, "8")
+    deliveries = []
+
+    async def reply(call):
+        deliveries.append(call.data)
+        return {"accepted": True}
+
+    hass.services.async_register("esphome", "test_panel_sensor_history", reply,
+                                 supports_response=SupportsResponse.OPTIONAL)
+    request = {"device_id": native, "sensor_id": SENSOR, "hours": "1"}
+    with (patch("custom_components.espcontrol.sensor_history.read_history",
+                return_value=[point(180, "8")]) as history,
+          patch("custom_components.espcontrol.sensor_history.time", SimpleNamespace(time=lambda: END))):
+        for changes in ({"device_id": "other"}, {"hours": "2"}, {"sensor_id": "light.office"},
+                        {"sensor_id": "sensor.bad&stuff"}, {}):
+            hass.bus.async_fire(REQUEST, {**request, **changes})
+        await hass.async_block_till_done()
+        history.assert_awaited_once_with(hass, SENSOR, 1, END)
+    assert len(deliveries) == 1
+    assert deliveries[0]["samples"].split(",")[:4] == ["8", "8", "8", ""]
+    assert deliveries[0]["sample_time"] == str(END)
+
+
+class HistoryStub(HomeAssistantView):
+    """Serve a minimal History response through real HA authentication."""
+
+    url = "/api/history/period/{start}"
+    name = "api:test-history"
+
+    async def get(self, request, start):
+        assert request.query["filter_entity_id"] == SENSOR
+        assert request.query["no_attributes"] == "1"
+        assert request.query["minimal_response"] == "1"
+        return web.json_response([[{"entity_id": SENSOR, **point(120, "9")}]])
+
+
+@pytest.mark.parametrize("real_http", [True])
+async def test_signed_local_history(hass, hass_client_no_auth, real_http):
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "http", {})
+    hass.http.register_view(HistoryStub)
+    client = await hass_client_no_auth()
+    assert (await client.get("/api/history/period/start")).status == 401
+    hass.config.components.add("history")
+    with patch.object(hass.config, "api", SimpleNamespace(port=client.server.port, use_ssl=False)):
+        rows = await read_history(hass, SENSOR, 1, END)
+    assert rows == [{"entity_id": SENSOR, **point(120, "9")}]

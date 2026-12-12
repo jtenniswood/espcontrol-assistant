@@ -27,6 +27,12 @@ The configurator can retain remembered suggestions and manual entity-ID entry
 when catalog access fails. It must report a transport error separately from an
 empty successful search. Firmware owns this browser behavior.
 
+## Numeric sensor graphs
+
+On compatible firmware, enabling a graph on a numeric sensor card requests past readings on connection, on configuration reload and approximately every five minutes. The integration matches the ESPHome event to a loaded panel and calls its native sensor history action with at most 72 values. The panel keeps its live reading and fills any missing intervals from local samples.
+
+The integration reads the Home Assistant History endpoint on the same server using a signed URL valid for 15 seconds. Only the requested numeric sensor series is sent to the panel. No Home Assistant access token is stored on the display. The History integration must be loaded. Plain HTTP uses loopback, and installations terminating TLS in Home Assistant need a trusted internal HTTPS URL. The panel clock must be synchronised. If the endpoint is unavailable or the response exceeds 4 MiB the display continues sampling locally.
+
 ## Devices, sensors and controls
 
 EspControl and ESPHome retain separate device records for the same physical
