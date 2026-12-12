@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from collections import deque
+from datetime import datetime, timedelta
 import json
-from math import isfinite
+from math import ceil, isfinite
 import time
 
 from aiohttp import ClientError
@@ -14,6 +15,7 @@ from homeassistant.core import Event, HomeAssistant, callback, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_utc_time_change
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
@@ -21,6 +23,8 @@ from .panel_actions import resolve_native_panel
 
 REQUEST = "esphome.espcontrol_sensor_history"
 MAX_BYTES = 4 * 1024 * 1024
+MAX_SENSORS = 128
+DAY_MINUTES = 24 * 60
 
 
 def number(value: object) -> float | None:
@@ -32,27 +36,75 @@ def number(value: object) -> float | None:
     return n if isfinite(n) and abs(n) <= 3.4e38 else None
 
 
-def series(rows: list, end: int, hours: int, live: str) -> str:
-    """Sample transitions at interval boundaries, newest first, excluding now."""
-    size = 60 if hours == 1 else 72
-    period = hours * 3600 // size
+class RecentReadings:
+    """Share one minute of resolution per sensor across panels and chart windows."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self.samples: dict[str, deque[tuple[int, float | None]]] = {}
+        self.expires: dict[tuple[str, str], int] = {}
+        self._cancel = None
+
+    @callback
+    def watch(self, native: str, sensor: str, hours: int, end: int) -> None:
+        """Keep sampling through a disconnect for up to the requested window."""
+        if sensor not in self.samples:
+            if len(self.samples) >= MAX_SENSORS:
+                return
+            self.samples[sensor] = deque(maxlen=DAY_MINUTES + 1)
+        key = (native, sensor)
+        self.expires[key] = max(self.expires.get(key, 0), end + hours * 3600)
+        if self._cancel is None:
+            self._cancel = async_track_utc_time_change(self.hass, self.capture, second=0)
+
+    @callback
+    def capture(self, now: datetime) -> None:
+        """Read only the current HA state. A missed tick remains missing."""
+        stamp = int(now.timestamp())
+        linked = {
+            entry.runtime_data.sources.device_id
+            for entry in self.hass.config_entries.async_loaded_entries("espcontrol")
+        }
+        self.expires = {
+            key: until for key, until in self.expires.items()
+            if until > stamp and key[0] in linked
+        }
+        active = {sensor for _, sensor in self.expires}
+        for sensor in self.samples.keys() - active:
+            del self.samples[sensor]
+        for sensor, points in self.samples.items():
+            state = self.hass.states.get(sensor)
+            points.append((stamp // 60, number(state.state) if state else None))
+        if not active and self._cancel is not None:
+            self._cancel()
+            self._cancel = None
+
+
+def _historical(
+    rows: list, end: int, size: int, period: int, live: str, live_changed: float | None,
+) -> list[str] | None:
+    """Read transitions backwards, ignoring malformed or unsorted responses."""
     samples = [""] * size
-    # An old initial state is sometimes all History returns during an outage.
-    # Never extend it into the present when it disagrees with the live state.
     boundary = end
     index = 0
-    for row in reversed(rows):
+    for offset, row in enumerate(reversed(rows)):
         if not isinstance(row, dict) or not isinstance(row.get("last_changed"), str):
-            return ""
+            return None
         stamp = dt_util.parse_datetime(row["last_changed"])
         if stamp is None or stamp.tzinfo is None:
-            return ""
+            return None
         changed = stamp.timestamp()
         if changed > boundary:
-            return ""
+            return None
         reading = number(row.get("state"))
-        if boundary == end and reading != number(live) and changed < end - period:
-            index = min(size, int((end - changed) // period))
+        if not offset and changed < end - period and (
+            reading != number(live) or (live_changed is not None and live_changed > changed)
+        ):
+            # A repeated value can match today's live reading by coincidence.
+            # History may stamp a carried state at the window start.
+            if changed <= end - size * period:
+                return samples
+            index = min(size, ceil((end - changed) / period) - 1)
         while index < size and end - (index + 1) * period >= changed:
             if reading is not None:
                 samples[index] = format(reading, ".8g")
@@ -60,6 +112,29 @@ def series(rows: list, end: int, hours: int, live: str) -> str:
         boundary = changed
         if index == size:
             break
+    return samples
+
+
+def series(
+    rows: list, end: int, hours: int, live: str,
+    recent: dict[int, float | None] | None = None, live_changed: float | None = None,
+) -> str:
+    """Sample transitions at interval boundaries, newest first, excluding now."""
+    size = 60 if hours == 1 else 72
+    period = hours * 3600 // size
+    samples = _historical(rows, end, size, period, live, live_changed) or [""] * size
+    current = number(live)
+    for i in range(size):
+        target = end - (i + 1) * period
+        minute = target // 60
+        if live_changed is not None and live_changed <= target:
+            # HA knows how long the current state has been unchanged.
+            value = current
+        elif recent and minute in recent:
+            value = recent[minute]
+        else:
+            continue
+        samples[i] = "" if value is None else format(value, ".8g")
     return ",".join(samples) if any(samples) else ""
 
 
@@ -94,6 +169,7 @@ async def read_history(hass: HomeAssistant, sensor: str, hours: int, end: int) -
 @callback
 def async_register_history(hass: HomeAssistant) -> None:
     """Route replies only to an installed companion's matching native device."""
+    recent = RecentReadings(hass)
     slots = asyncio.Semaphore(2)
     pending: set[tuple[str, str, int]] = set()
 
@@ -127,16 +203,22 @@ def async_register_history(hass: HomeAssistant) -> None:
             return
         pending.add(key)
         try:
-            async with asyncio.timeout(20), slots:
+            async with asyncio.timeout(20):
                 action = destination(native)
-                if not action or hass.states.get(sensor) is None:
+                state = hass.states.get(sensor)
+                if not action or state is None:
                     return
                 end = int(time.time())
-                rows = await read_history(hass, sensor, hours, end)
-                state = hass.states.get(sensor)
-                if not rows or state is None:
-                    return
-                samples = await hass.async_add_executor_job(series, rows, end, hours, state.state)
+                recent.watch(native, sensor, hours, end)
+                try:
+                    async with asyncio.timeout(5), slots:
+                        rows = await read_history(hass, sensor, hours, end)
+                except (TimeoutError, ClientError, HomeAssistantError, NoURLAvailableError, ValueError):
+                    rows = []
+                samples = await hass.async_add_executor_job(
+                    series, rows, end, hours, state.state,
+                    dict(recent.samples.get(sensor, ())), state.last_changed.timestamp(),
+                )
                 if not samples or destination(native) != action:
                     return
                 await hass.services.async_call(
