@@ -31,7 +31,7 @@ jobs:
 
   package:
     name: Build HACS ZIP
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.build.outputs.version }}
       filename: ${{ steps.build.outputs.filename }}
@@ -71,7 +71,7 @@ jobs:
     name: Publish GitHub release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [compatibility, validation, package]
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
