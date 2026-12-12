@@ -6,7 +6,7 @@ import asyncio
 from collections import deque
 from datetime import datetime, timedelta
 import json
-from math import ceil, isfinite
+from math import isfinite
 import time
 
 from aiohttp import ClientError
@@ -80,38 +80,32 @@ class RecentReadings:
             self._cancel = None
 
 
-def _historical(
-    rows: list, end: int, size: int, period: int, live: str, live_changed: float | None,
-) -> list[str] | None:
-    """Read transitions backwards, ignoring malformed or unsorted responses."""
+def _window(hours: int) -> tuple[int, int]:
+    """Return the panel's sample count and interval in seconds."""
+    size = 60 if hours == 1 else 72
+    return size, hours * 3600 // size
+
+
+def _historical(rows: list, end: int, size: int, period: int) -> list[str] | None:
+    """Take the last real change in each interval ending at a chart point."""
     samples = [""] * size
-    boundary = end
-    index = 0
-    for offset, row in enumerate(reversed(rows)):
+    previous = None
+    for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get("last_changed"), str):
             return None
         stamp = dt_util.parse_datetime(row["last_changed"])
         if stamp is None or stamp.tzinfo is None:
             return None
         changed = stamp.timestamp()
-        if changed > boundary:
+        if changed > end or (previous is not None and changed < previous):
             return None
-        reading = number(row.get("state"))
-        if not offset and changed < end - period and (
-            reading != number(live) or (live_changed is not None and live_changed > changed)
-        ):
-            # A repeated value can match today's live reading by coincidence.
-            # History may stamp a carried state at the window start.
-            if changed <= end - size * period:
-                return samples
-            index = min(size, ceil((end - changed) / period) - 1)
-        while index < size and end - (index + 1) * period >= changed:
-            if reading is not None:
-                samples[index] = format(reading, ".8g")
-            index += 1
-        boundary = changed
-        if index == size:
-            break
+        previous = changed
+        # Age zero belongs to the live endpoint. A transition can populate
+        # only one older point, even if History resumes after a long outage.
+        age = int((end - changed) // period)
+        if 1 <= age <= size:
+            reading = number(row.get("state"))
+            samples[age - 1] = "" if reading is None else format(reading, ".8g")
     return samples
 
 
@@ -120,9 +114,8 @@ def series(
     recent: dict[int, float | None] | None = None, live_changed: float | None = None,
 ) -> str:
     """Sample transitions at interval boundaries, newest first, excluding now."""
-    size = 60 if hours == 1 else 72
-    period = hours * 3600 // size
-    samples = _historical(rows, end, size, period, live, live_changed) or [""] * size
+    size, period = _window(hours)
+    samples = _historical(rows, end, size, period) or [""] * size
     current = number(live)
     for i in range(size):
         target = end - (i + 1) * period
@@ -145,10 +138,13 @@ async def read_history(hass: HomeAssistant, sensor: str, hours: int, end: int) -
         return []
     base = (get_url(hass, require_ssl=True, allow_external=False, allow_cloud=False)
             if api.use_ssl else f"http://127.0.0.1:{api.port}")
-    start = dt_util.utc_from_timestamp(end - hours * 3600).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Include the interval leading up to the oldest point. A carried initial
+    # state would otherwise look like an observation at the window edge.
+    size, period = _window(hours)
+    start = dt_util.utc_from_timestamp(end - (size + 1) * period).strftime("%Y-%m-%dT%H:%M:%SZ")
     stop = dt_util.utc_from_timestamp(end).strftime("%Y-%m-%dT%H:%M:%SZ")
     path = (f"/api/history/period/{start}?filter_entity_id={sensor}&end_time={stop}"
-            "&minimal_response=1&no_attributes=1&significant_changes_only=0")
+            "&skip_initial_state=1&minimal_response=1&no_attributes=1&significant_changes_only=0")
     signed = async_sign_path(hass, path, timedelta(seconds=15), use_content_user=True)
     async with async_get_clientsession(hass).get(base + signed, allow_redirects=False) as resp:
         if resp.status != 200:
