@@ -1,4 +1,4 @@
 # Keep these pins aligned with protocol/compatibility.json and the CI matrix.
 homeassistant==2026.12.1
-pytest-homeassistant==2026.12.1
+pytest-homeassistant==2026.12.2
 aioesphomeapi==46.34.0
