@@ -6,7 +6,7 @@ Catalog contract **1.0.0** preserves native and legacy wire version **1**.
 | Environment | Pinned test dependency | Coverage |
 |---|---|---|
 | Home Assistant 2026.8.0 | pytest-homeassistant-custom-component 0.13.354 | Minimum supported version |
-| Home Assistant 2026.12.1 | pytest-homeassistant 2026.12.1 | Current test target |
+| Home Assistant 2026.12.2 | pytest-homeassistant 2026.12.2 | Current test target |
 | ESPHome 2026.9.0, EspControl native catalog branch `c525e016ecaa5118d791fcc047bb43ffde32b1c6` | Shared `protocol/fixtures/catalog-v1.json` | Automated protocol fixtures; not a published firmware release or fresh hardware qualification |
 
 The firmware consumer's contract adoption is a separate change based on

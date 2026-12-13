@@ -101,7 +101,7 @@ Use Python 3.14.2 or newer in an isolated environment. CI uses Python 3.15.
 ```sh
 python3.14 -m venv .venv
 .venv/bin/python -m pip install -r requirements-test.txt
-.venv/bin/python scripts/check_compatibility.py --ha-version 2026.12.1
+.venv/bin/python scripts/check_compatibility.py --ha-version 2026.12.2
 .venv/bin/python -m pytest -q tests/components/espcontrol
 ```
 
