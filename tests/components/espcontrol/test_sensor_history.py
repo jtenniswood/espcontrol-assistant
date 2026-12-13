@@ -26,7 +26,7 @@ def test_series(hours, step, count):
     cells = series(rows, END, hours, "3.5").split(",")
     assert len(cells) == count
     assert cells[:5] == ["3.5", "0", "", "-1", ""]
-    assert series([point(3600, "1")], END, 1, "20") == ""
+    assert series([point(3660, "1")], END, 1, "20") == ""
     assert series([point(3600, "nan")], END, 1, "0") == ""
     assert series([], END, hours, "20") == ""
     assert series([point(10, "2"), point(30, "5")], END, hours, "5") == ""
@@ -68,6 +68,8 @@ class HistoryStub(HomeAssistantView):
 
     async def get(self, request, start):
         assert request.query["filter_entity_id"] == SENSOR
+        assert request.query["skip_initial_state"] == "1"
+        assert datetime.fromisoformat(start).timestamp() == END - 3660
         assert request.query["no_attributes"] == "1"
         assert request.query["minimal_response"] == "1"
         return web.json_response([[{"entity_id": SENSOR, **point(120, "9")}]])
@@ -98,7 +100,7 @@ def test_combine_history_with_observed_minutes(hours, minutes):
     assert cells[:7] == ["0", "5", "", "7", "", "8", ""]
     # The current value still comes directly from ESPHome.
     assert "99" not in cells
-    assert series([point(hours * 3600, "7")], END, hours, "7", {}, END - 1) == ""
+    assert series([point(hours * 3600 + step, "7")], END, hours, "7", {}, END - 1) == ""
     assert series([{"bad": "response"}], END, hours, "2", recent).split(",")[:3] == ["0", "5", ""]
 
 
@@ -164,3 +166,22 @@ def test_only_backfill_confirmed_steady_period():
     assert cells[:4] == ["51", "51", "", ""]
     assert series([], END, 1, "unavailable", {}, END - 145) == ""
     assert series([], END, 1, "51", {}, END - 59) == ""
+
+
+@pytest.mark.parametrize(("hours", "step"), [(1, 60), (6, 300), (24, 1200)])
+def test_history_resumes_without_repeating_old_value(hours, step):
+    rows = [point(48 * step + 5, "402"), point(48 * step + 1, "400"),
+            point(3 * step + 3, "2100"), point(2 * step + 1, "2300"),
+            point(2 * step, "unavailable"), point(1, "400")]
+    recent = {END // 60 - 8 * step // 60: 1720.0}
+    samples = series(rows, END, hours, "400", recent, END - 1).split(",")
+    assert {i: s for i, s in enumerate(samples, 1) if s} == {
+        3: "2100", 8: "1720", 48: "400",
+    }
+
+
+def test_oldest_bucket_uses_only_its_own_observations():
+    rows = [point(3660, "300"), point(3659, "301"), point(3600, "302")]
+    cells = series(rows, END, 1, "3", {}, END - 4).split(",")
+    assert cells[-1] == "302"
+    assert not any(cells[:-1])
