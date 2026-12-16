@@ -9,6 +9,7 @@ from homeassistant.helpers import entity_registry as er
 from test_lifecycle import panel_entry
 from tests.ha_helpers import MockConfigEntry
 
+from custom_components.espcontrol.catalog import build_entity_catalog
 from custom_components.espcontrol.speaker_group import SPEAKER_GROUP
 
 
@@ -139,7 +140,19 @@ async def test_speaker_group_setup_updates_reconfigure_and_removal(hass):
     await hass.async_block_till_done()
     assert [row[0] for row in discovery_rows(hass, sensor_id)] == [renamed, office.entity_id]
 
+    renamed_sensor_id = "sensor.downstairs_sonos"
+    registry.async_update_entity(sensor_id, new_entity_id=renamed_sensor_id)
+    hass.states.async_set("sensor.speaker_group_2", "2")
+    hass.states.async_set(
+        "sensor.room_temperature", "20", {"friendly_name": "sensor.speaker_group"}
+    )
+    await hass.async_block_till_done()
+    records, _ = build_entity_catalog(hass, field="sensor", query="sensor.speaker_group")
+    assert {record["entity_id"] for record in records} == {
+        renamed_sensor_id, "sensor.speaker_group_2",
+    }
+
     assert hass.config_entries.async_remove_subentry(panel, subentry_id)
     await hass.async_block_till_done()
-    assert hass.states.get(sensor_id) is None
-    assert registry.async_get(sensor_id) is None
+    assert hass.states.get(renamed_sensor_id) is None
+    assert registry.async_get(renamed_sensor_id) is None
