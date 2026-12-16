@@ -173,6 +173,36 @@
       }
     }
   },
+  "config_subentries": {
+    "speaker_group": {
+      "entry_type": "Speaker Group",
+      "initiate_flow": { "user": "Add speaker group" },
+      "step": {
+        "user": {
+          "title": "Choose your music system",
+          "data": { "music_system": "Music system" }
+        },
+        "reconfigure": {
+          "title": "Choose your music system",
+          "data": { "music_system": "Music system" }
+        },
+        "speakers": {
+          "title": "Choose speakers",
+          "description": "Choose speakers from {system} that can play together. Include the main speaker you plan to use on the card.",
+          "data": { "name": "Helper name", "players": "Speakers" }
+        }
+      },
+      "error": {
+        "system_changed": "That music system is no longer available. Choose another system.",
+        "players_changed": "The available speakers have changed. Review your selection.",
+        "too_few_players": "Choose at least two different speakers."
+      },
+      "abort": {
+        "no_music_systems": "No music system with at least two grouping-capable speakers was found. Set up a compatible integration, bring the speakers online, and try again.",
+        "reconfigure_successful": "Speaker group updated."
+      }
+    }
+  },
   "config": {
     "step": {
       "user": {

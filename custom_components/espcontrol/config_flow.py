@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import (
@@ -28,6 +36,12 @@ from .const import (
 )
 from .device import normalize_device_id, parse_mac
 from .migrations import CONFIG_MINOR_VERSION, CONFIG_VERSION
+from .speaker_group import (
+    CONF_MUSIC_SYSTEM,
+    CONF_PLAYERS,
+    SPEAKER_GROUP,
+    async_discover_music_systems,
+)
 
 
 def _text(value: Any) -> str:
@@ -64,6 +78,13 @@ class EspControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         _config_entry: config_entries.ConfigEntry,
     ) -> config_entries.OptionsFlow:
         return EspControlOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: config_entries.ConfigEntry
+    ) -> dict[str, type[config_entries.ConfigSubentryFlow]]:
+        return {SPEAKER_GROUP: SpeakerGroupFlow}
 
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo
@@ -202,4 +223,109 @@ class EspControlOptionsFlow(config_entries.OptionsFlow):
                 ),
                 suggested,
             ),
+        )
+
+
+class SpeakerGroupFlow(config_entries.ConfigSubentryFlow):
+    """Configure a discovery sensor from an existing Home Assistant music system."""
+
+    _system: str
+
+    def _current_data(self) -> Mapping[str, Any]:
+        if self.source == config_entries.SOURCE_RECONFIGURE:
+            return self._get_reconfigure_subentry().data
+        return {}
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.SubentryFlowResult:
+        current = self._current_data()
+        systems = async_discover_music_systems(self.hass, current.get(CONF_PLAYERS, []))
+        if not systems:
+            return self.async_abort(reason="no_music_systems")
+        if user_input and user_input[CONF_MUSIC_SYSTEM] in systems:
+            self._system = user_input[CONF_MUSIC_SYSTEM]
+            return await self.async_step_speakers()
+        options = [
+            SelectOptionDict(value=key, label=label)
+            for key, (label, _) in sorted(systems.items(), key=lambda item: item[1][0].casefold())
+        ]
+        suggested = current.get(CONF_MUSIC_SYSTEM)
+        if suggested not in systems:
+            suggested = next(iter(systems)) if len(systems) == 1 else None
+        return self.async_show_form(
+            step_id=self.source,
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({
+                    vol.Required(CONF_MUSIC_SYSTEM): SelectSelector(
+                        SelectSelectorConfig(options=options)
+                    ),
+                }),
+                {CONF_MUSIC_SYSTEM: suggested} if suggested else {},
+            ),
+            errors={CONF_MUSIC_SYSTEM: "system_changed"} if user_input else {},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.SubentryFlowResult:
+        return await self.async_step_user(user_input)
+
+    async def async_step_speakers(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.SubentryFlowResult:
+        current = self._current_data()
+        systems = async_discover_music_systems(self.hass, current.get(CONF_PLAYERS, []))
+        if self._system not in systems:
+            return await self.async_step_user({CONF_MUSIC_SYSTEM: self._system})
+
+        system_name, players = systems[self._system]
+        errors = {}
+        if user_input is not None:
+            selected = list(dict.fromkeys(user_input[CONF_PLAYERS]))
+            if set(selected) - players.keys():
+                errors[CONF_PLAYERS] = "players_changed"
+            elif len(selected) < 2:
+                errors[CONF_PLAYERS] = "too_few_players"
+            else:
+                data = {CONF_MUSIC_SYSTEM: self._system, CONF_PLAYERS: selected}
+                if self.source == config_entries.SOURCE_RECONFIGURE:
+                    return self.async_update_and_abort(
+                        self._get_entry(), self._get_reconfigure_subentry(),
+                        title=user_input[CONF_NAME], data=data,
+                    )
+                return self.async_create_entry(title=user_input[CONF_NAME], data=data)
+
+        ordered = sorted(players, key=lambda player_id: players[player_id].casefold())
+        suggested = {
+            CONF_NAME: self._get_reconfigure_subentry().title
+            if self.source == config_entries.SOURCE_RECONFIGURE else "Speaker Group",
+            CONF_PLAYERS: (
+                [player_id for player_id in current[CONF_PLAYERS] if player_id in players]
+                if current.get(CONF_MUSIC_SYSTEM) == self._system else ordered
+            ),
+            **(user_input or {}),
+        }
+        suggested[CONF_PLAYERS] = [
+            player_id for player_id in suggested[CONF_PLAYERS] if player_id in players
+        ]
+        return self.async_show_form(
+            step_id="speakers",
+            description_placeholders={"system": system_name},
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({
+                    vol.Required(CONF_NAME): vol.All(str, vol.Strip, vol.Length(min=1)),
+                    vol.Required(CONF_PLAYERS): SelectSelector(
+                        SelectSelectorConfig(
+                            multiple=True,
+                            options=[
+                                SelectOptionDict(value=player_id, label=players[player_id])
+                                for player_id in ordered
+                            ],
+                        )
+                    ),
+                }),
+                suggested,
+            ),
+            errors=errors,
         )
