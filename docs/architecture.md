@@ -62,3 +62,48 @@ Keep filtering handwritten. Avoid adding a registry cache or another ESPHome
 connection until measurements show a need. Compatibility checks live at public
 interfaces and saved identities so implementations can change without changing
 what users retain across upgrades.
+
+## Upgrade and removal
+
+Existing device IDs, mirror IDs, customizations, and history are retained. The
+config-entry migration is additive (version 1, minor version 2). Old mirror IDs
+are migrated in place when their source is discovered, including after startup.
+Empty EspControl device records are valid and are preserved on reload; do not
+remove them as an upgrade step.
+
+Removing or unloading EspControl revokes its legacy pairing grants and stops its
+subscriptions and health timer. Native ESPHome entities are left in place.
+Back up Home Assistant before testing a release. An integration rollback can use
+the previous HACS version; no destructive registry migration is performed.
+
+## Development and releases
+
+Use Python 3.14.2 or newer in an isolated environment. CI uses Python 3.15.
+
+```sh
+python3.14 -m venv .venv
+.venv/bin/python -m pip install -r requirements-test.txt
+.venv/bin/python scripts/check_compatibility.py --ha-version 2026.12.2
+.venv/bin/python -m pytest -q tests/components/espcontrol
+```
+
+Repeat in a separate environment with `requirements-test-min.txt` and
+`--ha-version 2026.8.0`. Tests use real HA services, HTTP routing, registries, and
+entity platforms, with device networking simulated explicitly.
+
+After changing `protocol/catalog-v1.json`, run
+`python3 scripts/generate_contract.py`. CI rejects stale generated Python, TypeScript,
+C++ and documentation. Keep shared fixture expectations independently reviewed.
+Firmware vendors the generated files and fixtures from an exact integration commit;
+its contract check rejects edits to the vendored files.
+
+Each push to `main`, including a merged pull request, publishes a GitHub release
+after Hassfest, HACS validation, and both Home Assistant compatibility checks pass.
+The **Release verified integration** workflow takes the major and minor version from the integration
+manifest and uses its run number as the patch version. For example, run 42 with
+manifest version `0.2.0` produces tag `0.2.42`. HACS installs the attached
+`espcontrol-integration.zip`, whose manifest contains that same version.
+Pull requests build a preview ZIP and consume a run number, so published versions
+can have gaps. To retry a failed release, rerun the workflow for that commit.
+
+See the [compatibility matrix](compatibility.md) and [catalog contract](catalog-contract.md).
