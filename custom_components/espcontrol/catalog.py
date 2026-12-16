@@ -20,6 +20,9 @@ from .const import (
 )
 from .mirror import mirror_unique_id
 from .runtime import EspControlRuntime
+from .speaker_group import SPEAKER_GROUP
+
+SPEAKER_DISCOVERY_QUERY = f"sensor.{SPEAKER_GROUP}"
 
 
 def _capabilities(attributes: Mapping[str, Any]) -> tuple[str, ...]:
@@ -196,7 +199,20 @@ def build_entity_catalog(
                 device_name, area_name = _location(entry, device_registry, area_registry)
                 if area is not None and area_name != area:
                     continue
-                if search and search not in " ".join(
+                if search == SPEAKER_DISCOVERY_QUERY:
+                    # Include the legacy sensor IDs and integration helpers
+                    # whose Home Assistant entity IDs have been customised.
+                    if not (
+                        entity_id.startswith(SPEAKER_DISCOVERY_QUERY)
+                        or (
+                            entry is not None
+                            and entry.domain == "sensor"
+                            and entry.platform == DOMAIN
+                            and entry.unique_id.startswith(f"{SPEAKER_GROUP}_")
+                        )
+                    ):
+                        continue
+                elif search and search not in " ".join(
                     (entity_id, name, device_name or "", area_name or "")
                 ).casefold():
                     continue
