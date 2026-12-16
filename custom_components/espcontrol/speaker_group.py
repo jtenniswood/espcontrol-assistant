@@ -87,7 +87,7 @@ class SpeakerDiscoverySensor(SensorEntity):
         self.async_on_remove(self._async_unsubscribe_players)
         self.async_on_remove(
             self.hass.bus.async_listen(
-                er.EVENT_ENTITY_REGISTRY_UPDATED, self._async_registry_updated
+                er.EVENT_ENTITY_REGISTRY_UPDATED, self._async_player_registry_updated
             )
         )
         self._async_watch_players()
@@ -102,7 +102,7 @@ class SpeakerDiscoverySensor(SensorEntity):
         ]
 
     @callback
-    def _async_registry_updated(self, event: Event) -> None:
+    def _async_player_registry_updated(self, event: Event) -> None:
         if (
             event.data.get("entity_id") in self._watched_ids
             or event.data.get("old_entity_id") in self._watched_ids
