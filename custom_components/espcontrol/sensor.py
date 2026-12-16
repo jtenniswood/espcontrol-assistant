@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_DEVICE_ID, DOMAIN
 from .mirror import EspControlMirror, async_setup_mirrors
+from .speaker_group import SPEAKER_GROUP, SpeakerDiscoverySensor
 
 _MEMORY_BLOCK_NAMES = (
     " Memory: Heap Largest Block",
@@ -175,3 +176,8 @@ async def async_setup_entry(
         hass, entry, "sensor", EspControlSensorMirror, async_add_entities
     )
     async_add_entities([PanelLastBackup(entry)])
+    for subentry_id, subentry in entry.subentries.items():
+        if subentry.subentry_type == SPEAKER_GROUP:
+            async_add_entities(
+                [SpeakerDiscoverySensor(subentry)], config_subentry_id=subentry_id
+            )
