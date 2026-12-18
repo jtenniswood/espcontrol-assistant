@@ -1,7 +1,8 @@
 # Architecture and maintenance
 
-ESPHome owns native device communication, actions, and source entities. EspControl
-owns its config entry, device record, catalog, sensor copies, and control proxies.
+ESPHome owns native device communication, actions, and source entities.
+EspControl Assistant owns its config entry, device record, catalog, sensor copies,
+and control proxies.
 
 | Owner | Files | Boundary |
 |---|---|---|
@@ -53,7 +54,7 @@ record from a valid display without native sensors.
 2. Regenerate Python constants, TypeScript types, C++ constants and reference docs.
 3. Update independent protocol fixtures and run both HA environments.
 4. Commit the integration artifacts. In the firmware checkout, run
-   `python3 scripts/sync_ha_catalog_contract.py --source-checkout /path/to/espcontrol-integration`.
+   `python3 scripts/sync_ha_catalog_contract.py --source-checkout /path/to/espcontrol-assistant`.
 5. Commit the firmware lock file and artifacts together. Its check validates
    the exact upstream revision and SHA-256 of every vendored artifact and fixture.
 6. Run firmware catalog unit tests, typechecking and the contract gate before release.
@@ -68,13 +69,13 @@ what users retain across upgrades.
 Existing device IDs, mirror IDs, customizations, and history are retained. The
 config-entry migration is additive (version 1, minor version 2). Old mirror IDs
 are migrated in place when their source is discovered, including after startup.
-Empty EspControl device records are valid and are preserved on reload; do not
+Empty EspControl Assistant device records are valid and are preserved on reload; do not
 remove them as an upgrade step.
 
-Removing or unloading EspControl revokes its legacy pairing grants and stops its
+Removing or unloading EspControl Assistant revokes its legacy pairing grants and stops its
 subscriptions and health timer. Native ESPHome entities are left in place.
-Back up Home Assistant before testing a release. An integration rollback can use
-the previous HACS version; no destructive registry migration is performed.
+Back up Home Assistant before testing a release. Restore that backup if you need
+to roll back an update.
 
 ## Development and releases
 
@@ -98,10 +99,10 @@ Firmware vendors the generated files and fixtures from an exact integration comm
 its contract check rejects edits to the vendored files.
 
 Each push to `main`, including a merged pull request, publishes a GitHub release
-after Hassfest, HACS validation, and both Home Assistant compatibility checks pass.
+after Hassfest, Marketplace repository validation, and both Home Assistant compatibility checks pass.
 The **Release verified integration** workflow takes the major and minor version from the integration
 manifest and uses its run number as the patch version. For example, run 42 with
-manifest version `0.2.0` produces tag `0.2.42`. HACS installs the attached
+manifest version `0.2.0` produces tag `0.2.42`. The Marketplace installs the attached
 `espcontrol-integration.zip`, whose manifest contains that same version.
 Pull requests build a preview ZIP and consume a run number, so published versions
 can have gaps. To retry a failed release, rerun the workflow for that commit.

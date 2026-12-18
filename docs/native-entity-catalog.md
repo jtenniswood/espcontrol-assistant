@@ -50,7 +50,7 @@ timeouts as distinct errors.
 
 The hardware validation used the 7-inch P4 profile
 `guition-esp32-p4-jc1060p470`, ESPHome `2026.9.0`, the EspControl firmware
-native catalog branch, and EspControl Integration `0.1.1` from HACS. The
+native catalog branch, and version `0.1.1` of the Home Assistant integration. The
 display was tested at `192.168.6.102`; the running firmware served the native
 catalog endpoint and returned multiple pages of real HA metadata. Record the
 Home Assistant Core version from **Settings → System → Repairs → System

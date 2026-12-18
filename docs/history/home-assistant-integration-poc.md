@@ -83,7 +83,7 @@ pairing URI manually.
 
 ## Home Assistant quality checks to run in a HA checkout
 
-Install the repository through HACS as a custom **Integration** repository, or
+Install the repository through the Home Assistant Marketplace, or
 copy `custom_components/espcontrol` into a test Home Assistant configuration
 for runtime testing. For Core-style validation, place it under
 `homeassistant/components/espcontrol` in a disposable checkout and run:

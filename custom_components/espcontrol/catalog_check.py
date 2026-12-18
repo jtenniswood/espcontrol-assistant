@@ -27,10 +27,10 @@ TEST_TIMEOUT = 18
 MAX_REPLY_SIZE = 24_000
 RESULT_MESSAGES = {
     "verified": "The selected panel reached this Home Assistant instance and received its search response.",
-    "web_auth_required": "Enter the panel's web credentials in EspControl settings, then test again.",
+    "web_auth_required": "Enter the panel's web credentials in EspControl Assistant settings, then test again.",
     "unsupported_firmware": "This address did not provide the panel's entity search endpoint. Check its address and firmware.",
     "panel_busy": "The panel's search queue is busy. Wait for the other searches to finish and test again.",
-    "incompatible_protocol": "Update the panel firmware and EspControl integration to compatible versions.",
+    "incompatible_protocol": "Update the panel firmware and EspControl Assistant to compatible versions.",
     "different_instance": "The panel returned a search response, but this Home Assistant instance did not receive the request. Check which instance the panel is connected to.",
     "unreachable": "Check that the saved panel address is reachable from Home Assistant.",
     "timed_out": "The search timed out. Check the panel's ESPHome connection and whether it may perform Home Assistant actions.",
