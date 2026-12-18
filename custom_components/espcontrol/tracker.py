@@ -10,21 +10,16 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import MIRROR_PLATFORMS
-from .device import ESPHOME_DOMAIN, find_esphome_device, mac_from_entry, webserver_url
+from .device import ESPHOME_DOMAIN, find_esphome_device, mac_from_entry
 
 
 class NativeSourceTracker:
     """Reconcile only changes involving this display's native ESPHome device."""
 
-    def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, host: str, port: int
-    ) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
-        self.entry = entry
         self.mac = mac_from_entry(entry)
-        self.configuration_url = webserver_url(host, port)
         self.device_id: str | None = None
-        self.native_entry_id: str | None = None
         self.sources: dict[str, er.RegistryEntry] = {}
         self._known_entities: set[str] = set()
         self._pending_reconcile: Handle | None = None
@@ -124,7 +119,6 @@ class NativeSourceTracker:
         self._pending_reconcile = None
         device = find_esphome_device(self.hass, self.mac) if self.mac else None
         self.device_id = device.id if device else None
-        self.native_entry_id = device.config_entry_id if device else None
         sources = (
             [
                 source
@@ -140,9 +134,5 @@ class NativeSourceTracker:
         )
         self._known_entities = {source.entity_id for source in sources}
         self.sources = {source.id: source for source in sources if not source.disabled}
-        if device and device.configuration_url != self.configuration_url:
-            dr.async_get(self.hass).async_update_device(
-                device.id, configuration_url=self.configuration_url
-            )
         for listener in tuple(self._listeners):
             listener()
