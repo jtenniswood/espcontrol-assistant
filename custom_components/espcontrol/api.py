@@ -8,7 +8,7 @@ from http import HTTPStatus
 from urllib.parse import urlsplit
 
 from aiohttp import web
-from homeassistant.components.http import HomeAssistantView
+from homeassistant.components.http import KEY_HASS_USER, HomeAssistantView
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 
@@ -27,7 +27,7 @@ from .pairing import PairingStore
 
 
 class EspControlPairingView(HomeAssistantView):
-    """Issue a temporary catalogue credential from an authenticated HA session."""
+    """Issue a temporary catalogue credential to a Home Assistant admin."""
 
     url = "/api/espcontrol/{device_id}/pair"
     name = "api:espcontrol:pair"
@@ -79,8 +79,10 @@ class EspControlPairingView(HomeAssistantView):
         )
 
     async def get(self, request: web.Request, device_id: str) -> web.Response:
-        """Issue a grant and redirect the authenticated user to the display."""
+        """Issue a grant and redirect the administrator to the display."""
 
+        if not request[KEY_HASS_USER].is_admin:
+            raise web.HTTPForbidden
         entry = self._entry(device_id)
         if entry is None:
             return web.json_response(
@@ -97,6 +99,8 @@ class EspControlPairingView(HomeAssistantView):
     async def post(self, request: web.Request, device_id: str) -> web.Response:
         """Issue a short-lived token; the long-lived HA token never leaves HA."""
 
+        if not request[KEY_HASS_USER].is_admin:
+            raise web.HTTPForbidden
         entry = self._entry(device_id)
         if entry is None:
             return web.json_response(

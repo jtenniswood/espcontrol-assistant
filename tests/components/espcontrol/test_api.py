@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 
 import pytest
+from homeassistant.core import Context
+from homeassistant.exceptions import Unauthorized
 from tests.ha_helpers import MockConfigEntry
 
 from custom_components.espcontrol.catalog_contract import METADATA_FIELDS
@@ -53,6 +55,33 @@ async def test_pairing_requires_ha_auth_and_redirects_to_display(clients):
     )
     response = await authenticated.post("/api/espcontrol/missing/pair")
     assert response.status == 404
+
+
+async def test_non_admin_cannot_issue_pairing_grant(clients, hass_read_only_access_token):
+    admin, anonymous = clients
+    token = await issue(admin)
+    headers = {"Authorization": f"Bearer {hass_read_only_access_token}"}
+    for method in ("GET", "POST"):
+        response = await anonymous.request(method, "/api/espcontrol/panel-1/pair", headers=headers)
+        assert response.status == 403
+    response = await anonymous.get(
+        "/api/espcontrol/panel-1/entities", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status == 200
+
+
+async def test_pairing_service_requires_admin(hass, panel, hass_admin_user, hass_read_only_user):
+    async def call(user):
+        return await hass.services.async_call(
+            "espcontrol", "create_pairing_token", {"device_id": panel.data["device_id"]},
+            context=Context(user_id=user.id), blocking=True, return_response=True,
+        )
+
+    with pytest.raises(Unauthorized):
+        await call(hass_read_only_user)
+    grant = await call(hass_admin_user)
+    assert grant["device_id"] == "panel-1"
+    assert hass.data["espcontrol"].pairing.validate(grant["device_id"], grant["token"])
 
 
 @pytest.mark.parametrize("header", ["Authorization", "X-EspControl-Pairing-Token"])

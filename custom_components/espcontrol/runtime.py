@@ -68,7 +68,7 @@ class EspControlRuntime:
         self.backup = PanelBackup(hass, entry, host, web_port)
         self.catalog_check_status: str | None = None
         self.catalog_checked_at: datetime | None = None
-        self.sources = NativeSourceTracker(hass, entry, host, web_port)
+        self.sources = NativeSourceTracker(hass, entry)
         self._unsubscribe_probe = None
         self._probe_task: Task[bool] | None = None
 

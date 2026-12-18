@@ -4,6 +4,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.service import async_register_admin_service
 
 from .api import register_views
 from .const import CONF_DEVICE_ID, DOMAIN, SERVICE_CREATE_PAIRING_TOKEN
@@ -36,7 +37,8 @@ class LegacyCatalogAdapter:
                 "expires_at": grant.expires_at,
             }
 
-        self.hass.services.async_register(
+        async_register_admin_service(
+            self.hass,
             DOMAIN,
             SERVICE_CREATE_PAIRING_TOKEN,
             create_pairing_token,

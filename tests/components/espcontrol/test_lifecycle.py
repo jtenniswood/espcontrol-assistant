@@ -31,13 +31,16 @@ def panel_entry(hass, **kwargs):
 
 async def test_empty_device_survives_reload_and_options_change(hass):
     native = add_native(hass)
+    registry = dr.async_get(hass)
+    native_url = "homeassistant://app/esphome"
+    registry.async_update_device(native[1].id, configuration_url=native_url)
     entry = panel_entry(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    registry = dr.async_get(hass)
     device = registry.async_get_devices(
         config_entry_id=entry.entry_id,
         identifiers={("espcontrol", entry.data["device_id"])},
     )[0]
+    assert registry.async_get(native[1].id).configuration_url == native_url
     for _ in range(2):
         assert await hass.config_entries.async_reload(entry.entry_id)
     assert (
@@ -61,10 +64,7 @@ async def test_empty_device_survives_reload_and_options_change(hass):
     assert (
         registry.async_get(device.id).configuration_url == "http://[2001:db8::10]:8080"
     )
-    assert (
-        registry.async_get(native[1].id).configuration_url
-        == "http://[2001:db8::10]:8080"
-    )
+    assert registry.async_get(native[1].id).configuration_url == native_url
 
 
 async def test_discovery_updates_runtime_without_changing_identity(hass):

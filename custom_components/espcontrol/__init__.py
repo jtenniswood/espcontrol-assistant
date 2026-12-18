@@ -45,7 +45,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
 async def _async_update_entry(
     hass: HomeAssistant, entry: EspControlConfigEntry
 ) -> None:
-    """Apply discovery and options changes to the runtime and both Visit links."""
+    """Apply discovery and options changes to the runtime and EspControl Visit link."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
