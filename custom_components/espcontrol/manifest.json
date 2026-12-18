@@ -1,6 +1,6 @@
 {
   "domain": "espcontrol",
-  "name": "EspControl",
+  "name": "EspControl Assistant",
   "codeowners": [
     "@jtenniswood"
   ],
@@ -8,10 +8,10 @@
   "dependencies": [
     "http"
   ],
-  "documentation": "https://github.com/jtenniswood/espcontrol-integration#readme",
+  "documentation": "https://github.com/jtenniswood/espcontrol-assistant#readme",
   "integration_type": "device",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/jtenniswood/espcontrol-integration/issues",
+  "issue_tracker": "https://github.com/jtenniswood/espcontrol-assistant/issues",
   "version": "0.2.0",
   "zeroconf": [
     {

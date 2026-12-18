@@ -1,6 +1,6 @@
-# EspControl Integration
+# EspControl Assistant
 
-<img src="https://raw.githubusercontent.com/jtenniswood/espcontrol-integration/main/brand/icon.png" alt="EspControl" width="128" height="128">
+<img src="https://raw.githubusercontent.com/jtenniswood/espcontrol-assistant/main/brand/icon.png" alt="EspControl Assistant" width="128" height="128">
 
 Connect your EspControl panels to Home Assistant. Pick entities for your panel layout, control the display, and back up its configuration.
 
@@ -10,27 +10,24 @@ Requires Home Assistant **2026.8.0 or later** and a panel with [compatible EspCo
 
 ## Install
 
-[![Open EspControl in Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jtenniswood&repository=espcontrol-integration&category=integration)
+The [Home Assistant Marketplace](https://www.home-assistant.io/integrations/marketplace/) is available in Home Assistant **2026.11 and later**.
 
-Open EspControl with the badge. Confirm adding the repository if prompted, then choose **Install** in Marketplace or **Download** in HACS.
+[![Open EspControl Assistant in Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=jtenniswood&repository=espcontrol-assistant&category=integration)
 
-To add the repository manually, use `https://github.com/jtenniswood/espcontrol-integration`.
-
-- On Home Assistant **2026.11 and later**, open **Settings → Marketplace → Add from link** and connect GitHub if prompted.
-- On Home Assistant **2026.8 through 2026.10**, open **HACS → ⋮ → Custom repositories** and add the repository as an **Integration**.
+Use the badge to open **EspControl Assistant** in the Marketplace. You can also open **Settings → Marketplace → Add from link** and enter `jtenniswood/espcontrol-assistant`. Connect GitHub if prompted, then open the repository and select **Install**.
 
 <!-- ha-marketplace:exclude-end -->
 
 ## Connect your panel
 
-1. Restart Home Assistant after downloading with HACS, or if Marketplace prompts you.
-2. Under **Settings → Devices & services**, confirm the discovered **EspControl** panel. If it doesn't appear, choose **Add Integration → EspControl** and enter the panel's device ID and network address.
-3. Keep the same panel connected through **ESPHome** and enable **Allow the device to perform Home Assistant actions**. On the EspControl device page, select **Visit** to open the panel configurator.
+1. Restart Home Assistant if the Marketplace prompts you.
+2. Under **Settings → Devices & services**, confirm the discovered EspControl panel. If it doesn't appear, choose **Add Integration → EspControl Assistant** and enter the panel's device ID and network address.
+3. Keep the same panel connected through **ESPHome** and enable **Allow the device to perform Home Assistant actions**. Open the panel's device page under **EspControl Assistant** and select **Visit** to open the panel configurator.
 
 ## What you can do
 
 - **Build your panel layout.** Search for Home Assistant entities by name, room, or device in the panel configurator. The picker uses your existing ESPHome connection without asking for a Home Assistant token.
-- **Control and monitor your panel.** Adjust the backlight, use the panel's controls in automations, and check its sensors from the EspControl device page in Home Assistant.
+- **Control and monitor your panel.** Adjust the backlight, use the panel's controls in automations, and check its sensors from the device page in Home Assistant.
 - **See recent sensor trends.** On supported firmware, numeric sensor cards can fill in their graphs from Home Assistant History.
 - **Automate the display.** Open a subpage, show an entity popup, return to the home screen, or send a reminder from a Home Assistant automation.
 - **Set up speaker groups.** Use **Add speaker group** to choose compatible speakers from the same music system for your panel's media card.

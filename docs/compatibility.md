@@ -39,7 +39,7 @@ Test one native catalog panel and any panel still requiring legacy pairing:
 5. Reload and restart HA; verify no duplicate device or sensor IDs and recovery
    after the panel was offline during startup.
 6. Verify any older firmware's pairing flow before retiring the adapter.
-7. On the EspControl device page, verify that backlight and wake controls affect
+7. On the panel's EspControl Assistant device page, verify that backlight and wake controls affect
    the matching panel and that configuration selectors show the native options.
    Confirm diagnostic labels omit the repeated device name and percentage/byte
    values show whole numbers. No physical control actions were run by the automated
@@ -52,7 +52,7 @@ or satisfy the removal gate. No firmware was flashed during this implementation.
 
 The release workflow runs both environments against the commit pushed to `main`
 before publishing its numbered release. When raising the minimum or updating
-current HA, update the matrix, pinned requirements, HACS minimum, and tests together.
+current HA, update the matrix, pinned requirements, Marketplace minimum, and tests together.
 
 Both environments pin Home Assistant and its matching test plugin. The minimum
 environment uses the legacy plugin because the official Home Assistant plugin

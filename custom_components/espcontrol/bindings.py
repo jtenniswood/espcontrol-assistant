@@ -35,7 +35,9 @@ async def _read_references(hass, entry):
             url, timeout=ClientTimeout(total=20), allow_redirects=False, middlewares=middleware,
         ) as response:
             if response.status == HTTPStatus.UNAUTHORIZED:
-                raise HomeAssistantError("Enter the panel's web credentials in EspControl settings")
+                raise HomeAssistantError(
+                    "Enter the panel's web credentials in EspControl Assistant settings"
+                )
             if response.status == HTTPStatus.NOT_FOUND:
                 raise HomeAssistantError("This firmware does not support checking panel bindings")
             if response.status != HTTPStatus.OK:

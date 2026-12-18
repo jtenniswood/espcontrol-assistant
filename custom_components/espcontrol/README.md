@@ -1,6 +1,6 @@
-# EspControl Integration
+# EspControl Assistant
 
-<img src="https://raw.githubusercontent.com/jtenniswood/espcontrol-integration/main/brand/icon.png" alt="EspControl" width="128" height="128">
+<img src="https://raw.githubusercontent.com/jtenniswood/espcontrol-assistant/main/brand/icon.png" alt="EspControl Assistant" width="128" height="128">
 
 Installation, upgrade behavior, troubleshooting, and development instructions
 are maintained in the [repository guide](../../README.md).

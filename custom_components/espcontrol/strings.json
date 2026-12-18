@@ -2,7 +2,7 @@
   "issues": {
     "missing_native_link": {
       "title": "Link {panel} to ESPHome",
-      "description": "Home Assistant reached the panel's configurator and found that its ESPHome device was missing. Open Settings > Devices & services, add or reconfigure the panel in ESPHome, and enter its native API encryption key if requested. Keep the panel configured in EspControl. This repair clears when Home Assistant finds the link."
+      "description": "Home Assistant reached the panel's configurator and found that its ESPHome device was missing. Open Settings > Devices & services, add or reconfigure the panel in ESPHome, and enter its native API encryption key if requested. Keep the panel configured in EspControl Assistant. This repair clears when Home Assistant finds the link."
     }
   },
   "services": {
