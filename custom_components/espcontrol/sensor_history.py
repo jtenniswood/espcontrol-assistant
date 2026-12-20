@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from array import array
 import asyncio
-from collections import deque
 from datetime import datetime, timedelta
 import json
-from math import isfinite
+from math import inf, isfinite, nan
 import time
 
 from aiohttp import ClientError
@@ -41,7 +41,10 @@ class RecentReadings:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
-        self.samples: dict[str, deque[tuple[int, float | None]]] = {}
+        # All sensors share the same clock. Store one double per minute,
+        # with NaN for observed outages and infinity for missed timer ticks.
+        self.samples: dict[str, array] = {}
+        self._last_minute: int | None = None
         self.expires: dict[tuple[str, str], int] = {}
         self._cancel = None
 
@@ -51,7 +54,7 @@ class RecentReadings:
         if sensor not in self.samples:
             if len(self.samples) >= MAX_SENSORS:
                 return
-            self.samples[sensor] = deque(maxlen=DAY_MINUTES + 1)
+            self.samples[sensor] = array("d")
         key = (native, sensor)
         self.expires[key] = max(self.expires.get(key, 0), end + hours * 3600)
         if self._cancel is None:
@@ -72,12 +75,39 @@ class RecentReadings:
         active = {sensor for _, sensor in self.expires}
         for sensor in self.samples.keys() - active:
             del self.samples[sensor]
+        minute = stamp // 60
+        elapsed = minute - self._last_minute if self._last_minute is not None else 1
+        self._last_minute = minute
         for sensor, points in self.samples.items():
+            if elapsed <= 0:
+                # Replace a duplicate tick and discard readings after a clock rollback.
+                del points[elapsed - 1:]
+            elif elapsed > DAY_MINUTES:
+                points.clear()
+            elif elapsed > 1 and points:
+                points.extend(array("d", [inf]) * (elapsed - 1))
             state = self.hass.states.get(sensor)
-            points.append((stamp // 60, number(state.state) if state else None))
+            value = number(state.state) if state else None
+            points.append(nan if value is None else value)
+            if len(points) > DAY_MINUTES + 1:
+                del points[:len(points) - DAY_MINUTES - 1]
         if not active and self._cancel is not None:
             self._cancel()
             self._cancel = None
+
+    def snapshot(self, sensor: str, end: int, hours: int) -> dict[int, float | None]:
+        """Copy only the 60 or 72 chart minutes, preserving gaps for History."""
+        points = self.samples.get(sensor)
+        if not points or self._last_minute is None:
+            return {}
+        size, period = _window(hours)
+        recent = {}
+        for i in range(1, size + 1):
+            minute = (end - i * period) // 60
+            age = self._last_minute - minute
+            if 0 <= age < len(points) and (value := points[-1 - age]) != inf:
+                recent[minute] = value if isfinite(value) else None
+        return recent
 
 
 def _window(hours: int) -> tuple[int, int]:
@@ -184,6 +214,26 @@ def async_register_history(hass: HomeAssistant) -> None:
                 return action
         return None
 
+    async def chart(sensor: str, hours: int, end: int, live: str, changed: float) -> str:
+        """Release the decoded rows and the work slot before contacting ESPHome."""
+        observed = recent.snapshot(sensor, end, hours)
+        size, period = _window(hours)
+        if any(
+            changed > (target := end - i * period) and target // 60 not in observed
+            for i in range(1, size + 1)
+        ):
+            try:
+                async with asyncio.timeout(5) as deadline, slots:
+                    rows = await read_history(hass, sensor, hours, end)
+                    # Keep the slot through sampling, with the existing outer timeout.
+                    deadline.reschedule(None)
+                    return await hass.async_add_executor_job(
+                        series, rows, end, hours, live, observed, changed,
+                    )
+            except (TimeoutError, ClientError, HomeAssistantError, NoURLAvailableError, ValueError):
+                pass
+        return series([], end, hours, live, observed, changed)
+
     async def receive(event: Event) -> None:
         native = event.data.get("device_id")
         sensor = event.data.get("sensor_id")
@@ -206,15 +256,7 @@ def async_register_history(hass: HomeAssistant) -> None:
                     return
                 end = int(time.time())
                 recent.watch(native, sensor, hours, end)
-                try:
-                    async with asyncio.timeout(5), slots:
-                        rows = await read_history(hass, sensor, hours, end)
-                except (TimeoutError, ClientError, HomeAssistantError, NoURLAvailableError, ValueError):
-                    rows = []
-                samples = await hass.async_add_executor_job(
-                    series, rows, end, hours, state.state,
-                    dict(recent.samples.get(sensor, ())), state.last_changed.timestamp(),
-                )
+                samples = await chart(sensor, hours, end, state.state, state.last_changed.timestamp())
                 if not samples or destination(native) != action:
                     return
                 await hass.services.async_call(
