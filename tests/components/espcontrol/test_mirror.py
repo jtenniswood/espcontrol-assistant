@@ -158,7 +158,32 @@ async def test_late_discovery_rename_disable_remove_and_reenable(hass, panel, do
     registry.async_remove(renamed.entity_id)
     await hass.async_block_till_done()
     assert hass.states.get(mirror_id).state == "unavailable"
+    assert hass.data[domain].get_entity(mirror_id) is None
     assert len(mirrored_entries(registry, panel)) == 1
+
+    # The registry keeps the configured identity while the live object is gone.
+    returning = add_source(hass, native, domain)
+    hass.states.async_set(returning.entity_id, "on" if domain == "binary_sensor" else "42")
+    await hass.async_block_till_done()
+    assert copy_id(hass, panel, returning) == mirror_id
+    assert hass.states.get(mirror_id).state == ("on" if domain == "binary_sensor" else "42")
+    assert len(mirrored_entries(registry, panel)) == 1
+
+
+async def test_removal_while_disabled_releases_mirror(hass, panel):
+    native = add_native(hass)
+    source = add_source(hass, native)
+    assert await hass.config_entries.async_setup(panel.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    mirror_id = copy_id(hass, panel, source)
+    registry.async_update_entity(source.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert hass.data["sensor"].get_entity(mirror_id) is not None
+    registry.async_remove(source.entity_id)
+    await hass.async_block_till_done()
+    assert hass.data["sensor"].get_entity(mirror_id) is None
+    assert registry.async_get(mirror_id) is not None
 
 
 @pytest.mark.parametrize("modern", [True, False])

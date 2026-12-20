@@ -123,7 +123,7 @@ class NativeSourceTracker:
             [
                 source
                 for source in er.async_entries_for_device(
-                    er.async_get(self.hass), device.id
+                    er.async_get(self.hass), device.id, include_disabled_entities=True
                 )
                 if source.platform == ESPHOME_DOMAIN
                 and source.config_entry_id == device.config_entry_id

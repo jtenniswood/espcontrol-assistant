@@ -37,6 +37,7 @@ class EspControlMirror(Entity):
 
     def __init__(self, entry: ConfigEntry, source: er.RegistryEntry) -> None:
         self._source: er.RegistryEntry | None = source
+        self.source_registry_id = source.id
         self._source_entity_id = source.entity_id
         self._source_name = source.name or source.original_name or source.entity_id
         self._entry = entry
@@ -44,6 +45,7 @@ class EspControlMirror(Entity):
         self._attr_entity_category = source.entity_category
         self._unsubscribe_source: Callable[[], None] | None = None
         self._listening = False
+        self._retired = False
         self._writing_state: State | None = None
 
     @property
@@ -119,12 +121,20 @@ class EspControlMirror(Entity):
             return
         self._source = source
         if source is not None:
+            self.source_registry_id = source.id
             self._source_entity_id = source.entity_id
             self._source_name = source.name or source.original_name or source.entity_id
             self._attr_entity_category = source.entity_category
         if self._listening:
             self._subscribe()
             self._source_updated()
+
+    @callback
+    def async_retire(self) -> None:
+        """Drop the live entity but keep its HA registry record for rediscovery."""
+        self._retired = True
+        if self._listening:
+            self._entry.async_create_task(self.hass, self.async_remove(), "Remove EspControl mirror")
 
     @callback
     def _subscribe(self) -> None:
@@ -149,6 +159,12 @@ class EspControlMirror(Entity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        if self._retired:
+            # The source disappeared while the platform was adding this mirror.
+            self._entry.async_create_task(
+                self.hass, self.async_remove(), "Remove EspControl mirror", eager_start=False,
+            )
+            return
         self._listening = True
         self._subscribe()
 
@@ -182,11 +198,17 @@ def async_setup_mirrors(
             for source in tracker.sources.values()
             if source.domain == domain
         }
-        for unique_id, mirror in mirrors.items():
-            mirror.async_set_source(sources.get(unique_id))
+        for unique_id in mirrors.keys() - sources.keys():
+            mirror = mirrors[unique_id]
+            if registry.async_get(mirror.source_registry_id) is None:
+                mirrors.pop(unique_id).async_retire()
+            else:
+                # Disabled and temporarily unlinked sources can rebind in place.
+                mirror.async_set_source(None)
         additions = []
         for unique_id, source in sources.items():
             if unique_id in mirrors:
+                mirrors[unique_id].async_set_source(source)
                 continue
             async_migrate_mirror(registry, entry, source, unique_id)
             mirror = factory(entry, source)

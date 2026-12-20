@@ -4,6 +4,7 @@ import asyncio
 import base64
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
+from io import BytesIO
 import json
 import logging
 import re
@@ -31,6 +32,7 @@ KEEP_EXPORTS = 7
 DATED_EXPORT_PATTERN = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json"
 CHECKSUM_PATTERN = re.compile(r"[0-9a-f]{64}")
 _ARCHIVE_LOCKS: HassKey[WeakValueDictionary[str, Lock]] = HassKey("espcontrol_backup_archive_locks")
+_SNAPSHOT_SLOTS: HassKey[asyncio.Semaphore] = HassKey("espcontrol_backup_slots")
 
 
 class ExportError(ValueError):
@@ -114,8 +116,8 @@ def _verify_export(path: Path) -> dict:
     }
 
 
-def _save_export(path: Path, content: bytearray, mac: str | None) -> dict:
-    """Check the complete export before publishing the original bytes."""
+def _validate_export(content: bytes, mac: str | None) -> int:
+    """Check the complete export and release parsed data before writing to disk."""
     data = json.loads(content)
     if not isinstance(data, dict) or data.get("format") != "espcontrol.backup":
         raise ExportError("Unexpected export format")
@@ -143,11 +145,16 @@ def _save_export(path: Path, content: bytearray, mac: str | None) -> dict:
     if mac and isinstance(identity, dict) and "mac_suffix" in identity:
         if str(identity["mac_suffix"]).lower() != mac.replace(":", "")[-4:].lower():
             raise ExportError("Export belongs to a different panel")
+    return version
 
+
+def _save_export(path: Path, content: bytes, mac: str | None) -> dict:
+    """Publish the original bytes only after validating the export."""
+    version = _validate_export(content, mac)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     digest = sha256(content).hexdigest()
     _stage_integrity(path, digest, version)
-    write_utf8_file_atomic(str(path), bytes(content), private=True, mode="wb")
+    write_utf8_file_atomic(str(path), content, private=True, mode="wb")
     dated = sorted(path.parent.glob(DATED_EXPORT_PATTERN))
     for old in dated[:-KEEP_EXPORTS]:
         old.unlink(missing_ok=True)
@@ -169,6 +176,8 @@ class PanelBackup:
         self.signal = f"espcontrol_backup_{entry.entry_id}"
         self.last_backup: datetime | None = None
         self._lock = asyncio.Lock()
+        # Many panels can start a daily backup together after Home Assistant starts.
+        self._snapshot_slots = hass.data.setdefault(_SNAPSHOT_SLOTS, asyncio.Semaphore(2))
         # A canceled HA task can leave its executor write running during an entry reload.
         # Keep writes and verification serialized across both runtime instances.
         locks = hass.data.setdefault(_ARCHIVE_LOCKS, WeakValueDictionary())
@@ -206,7 +215,7 @@ class PanelBackup:
                 raise ExportError("There are no saved panel backups")
             return _verify_export(path)
 
-    def _publish(self, path: Path, content: bytearray) -> dict:
+    def _publish(self, path: Path, content: bytes) -> dict:
         with self._archive_lock:
             return _save_export(path, content, mac_from_entry(self.entry))
 
@@ -216,25 +225,29 @@ class PanelBackup:
             path = self.directory / f"{dt_util.now().date().isoformat()}.json"
             if not force and await self.hass.async_add_executor_job(path.is_file):
                 return None
-            username = self.entry.options.get(CONF_BACKUP_USERNAME)
-            password = self.entry.options.get(CONF_BACKUP_PASSWORD)
-            middleware = (DigestAuthMiddleware(username, password),) if username and password else ()
-            async with async_get_clientsession(self.hass).get(
-                self.url, timeout=ClientTimeout(total=30), allow_redirects=False,
-                middlewares=middleware,
-            ) as response:
-                if response.status != 200:
-                    raise ExportError(f"Panel returned HTTP {response.status}")
-                content = bytearray()
-                async for chunk in response.content.iter_chunked(64 * 1024):
-                    if len(content) + len(chunk) > MAX_EXPORT_BYTES:
-                        raise ExportError("Panel export exceeds size limit")
-                    content.extend(chunk)
-            saved = await self.hass.async_add_executor_job(
-                self._publish, path, content,
-            )
+            async with self._snapshot_slots:
+                saved = await self._async_export(path)
             await self._async_refresh()
             return saved
+
+    async def _async_export(self, path: Path) -> dict:
+        """Keep the download and its validation within one host-wide slot."""
+        username = self.entry.options.get(CONF_BACKUP_USERNAME)
+        password = self.entry.options.get(CONF_BACKUP_PASSWORD)
+        middleware = (DigestAuthMiddleware(username, password),) if username and password else ()
+        async with async_get_clientsession(self.hass).get(
+            self.url, timeout=ClientTimeout(total=30), allow_redirects=False,
+            middlewares=middleware,
+        ) as response:
+            if response.status != 200:
+                raise ExportError(f"Panel returned HTTP {response.status}")
+            with BytesIO() as buffer:
+                async for chunk in response.content.iter_chunked(64 * 1024):
+                    if buffer.tell() + len(chunk) > MAX_EXPORT_BYTES:
+                        raise ExportError("Panel export exceeds size limit")
+                    buffer.write(chunk)
+                content = buffer.getvalue()
+        return await self.hass.async_add_executor_job(self._publish, path, content)
 
     @callback
     def async_schedule_daily(self) -> None:

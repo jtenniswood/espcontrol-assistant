@@ -1,7 +1,9 @@
 """Backfill graphs without putting HA credentials on a device."""
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
+import weakref
 
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
@@ -114,14 +116,124 @@ async def test_sampler_shared_bounded_and_expires(hass, reset_mock_native_entrie
     hass.states.async_set(SENSOR, "7")
     for i in range(DAY_MINUTES + 2):
         now = END + i * 60
+        if i in (1, 2):
+            hass.states.async_set(SENSOR, str(i))
         if i == DAY_MINUTES - 1:
             cache.watch(native, SENSOR, 1, now)
         cache.capture(datetime.fromtimestamp(now, UTC))
     assert len(cache.samples[SENSOR]) == DAY_MINUTES + 1
-    assert cache.samples[SENSOR][0] == (END // 60 + 1, 7)
+    daily = cache.snapshot(SENSOR, now, 24)
+    assert len(daily) == 72
+    assert daily[END // 60 + 1] == 1
+    assert len(cache.snapshot(SENSOR, now, 1)) == 60
     cache.capture(datetime.fromtimestamp(END + 26 * 3600, UTC))
     assert not cache.samples
     assert not cache.expires
+
+
+async def test_sampling_gaps_and_clock_changes(hass, reset_mock_native_entries):
+    await add_panel(hass, "aa:bb:cc:dd:ee:11", "test-panel")
+    native = hass.config_entries.async_loaded_entries("espcontrol")[0].runtime_data.sources.device_id
+    cache = RecentReadings(hass)
+    cache.watch(native, SENSOR, 24, END)
+
+    def capture(offset, value):
+        hass.states.async_set(SENSOR, value)
+        cache.capture(datetime.fromtimestamp(END + offset * 60, UTC))
+
+    capture(0, "1.23456789")
+    capture(2, "unavailable")
+    capture(3, "4")
+    capture(3, "0")
+    minute = END // 60
+    # A missed tick can use History. An observed outage must stay blank.
+    recent = cache.snapshot(SENSOR, END + 245, 1)
+    assert recent == {minute: 1.23456789, minute + 2: None, minute + 3: 0}
+    rows = [point(-60, "7"), point(-120, "6")]
+    assert series(rows, END + 245, 1, "4", recent).split(",")[:4] == ["0", "", "7", "1.2345679"]
+    capture(2, "8")
+    assert cache.snapshot(SENSOR, END + 240, 1) == {minute: 1.23456789, minute + 2: 8}
+    later = END + 2 * DAY_MINUTES * 60
+    cache.watch(native, SENSOR, 1, later)
+    capture(2 * DAY_MINUTES, "9")
+    assert len(cache.samples[SENSOR]) == 1
+    cache.capture(datetime.fromtimestamp(later + 3600, UTC))
+
+
+async def test_complete_local_chart_skips_history(hass, reset_mock_native_entries, freezer):
+    freezer.move_to(datetime.fromtimestamp(END - 7201, UTC))
+    await add_panel(hass, "aa:bb:cc:dd:ee:11", "test-panel")
+    native = hass.config_entries.async_loaded_entries("espcontrol")[0].runtime_data.sources.device_id
+    request = {"device_id": native, "sensor_id": SENSOR, "hours": "1"}
+    deliveries = []
+
+    async def reply(call):
+        deliveries.append(call.data["samples"])
+        return {"accepted": True}
+
+    hass.services.async_register("esphome", "test_panel_sensor_history", reply,
+                                 supports_response=SupportsResponse.OPTIONAL)
+    hass.states.async_set(SENSOR, "3")
+    clock = SimpleNamespace(time=lambda: END - 3600)
+    module = "custom_components.espcontrol.sensor_history"
+    with (patch(f"{module}.read_history") as history,
+          patch(f"{module}.time", clock),
+          patch(f"{module}.async_track_utc_time_change") as schedule):
+        hass.bus.async_fire(REQUEST, request)
+        await hass.async_block_till_done()
+        capture = schedule.call_args.args[1]
+        for age in range(3600, 0, -60):
+            capture(datetime.fromtimestamp(END - age, UTC))
+        freezer.move_to(datetime.fromtimestamp(END, UTC))
+        hass.states.async_set(SENSOR, "5")
+        clock.time = lambda: END
+        hass.bus.async_fire(REQUEST, request)
+        await hass.async_block_till_done()
+        history.assert_not_awaited()
+    assert deliveries == [",".join(["3"] * 60)] * 2
+
+
+async def test_history_rows_released_before_slow_replies(hass, reset_mock_native_entries, freezer):
+    freezer.move_to(datetime.fromtimestamp(END, UTC))
+    await add_panel(hass, "aa:bb:cc:dd:ee:11", "test-panel")
+    native = hass.config_entries.async_loaded_entries("espcontrol")[0].runtime_data.sources.device_id
+    waiting = asyncio.Event()
+    resume = asyncio.Event()
+    rows_seen = []
+    deliveries = []
+
+    class Rows(list):
+        """Weak-referenceable History response."""
+
+    async def history(hass, sensor, hours, end):
+        rows = Rows([point(60, "8")])
+        rows_seen.append(weakref.ref(rows))
+        return rows
+
+    async def reply(call):
+        deliveries.append(call.data["sensor_id"])
+        if len(deliveries) == 3:
+            waiting.set()
+        await resume.wait()
+        return {"accepted": True}
+
+    hass.services.async_register("esphome", "test_panel_sensor_history", reply,
+                                 supports_response=SupportsResponse.OPTIONAL)
+    module = "custom_components.espcontrol.sensor_history"
+    with (patch(f"{module}.read_history", history),
+          patch(f"{module}.time", SimpleNamespace(time=lambda: END)),
+          patch(f"{module}.async_track_utc_time_change")):
+        try:
+            for i in range(3):
+                sensor = f"{SENSOR}_{i}"
+                hass.states.async_set(sensor, "7")
+                hass.bus.async_fire(REQUEST, {"device_id": native, "sensor_id": sensor, "hours": "1"})
+            await asyncio.wait_for(waiting.wait(), timeout=5)
+            assert len(rows_seen) == 3
+            assert all(ref() is None for ref in rows_seen)
+        finally:
+            resume.set()
+            await hass.async_block_till_done()
 
 
 async def test_reconnect_during_history_outage(hass, reset_mock_native_entries, freezer):

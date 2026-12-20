@@ -169,6 +169,34 @@ async def test_reloaded_backup_waits_for_cancelled_executors_archive_write(
     assert (await reloaded.async_verify())["sha256"] == sha256(new).hexdigest()
 
 
+async def test_backup_concurrency_is_shared_across_panels(hass, tmp_path, monkeypatch):
+    hass.config.config_dir = str(tmp_path)
+    panels = [
+        backup.PanelBackup(hass, panel_entry(hass), f"192.0.2.{i}", 80)
+        for i in range(1, 5)
+    ]
+    started = []
+    both_running = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def export_panel(self, path):
+        started.append(self.url)
+        if len(started) == 2:
+            both_running.set()
+        await resume.wait()
+        return {"file": path.name}
+
+    monkeypatch.setattr(backup.PanelBackup, "_async_export", export_panel)
+    tasks = [asyncio.create_task(panel.async_snapshot(force=True)) for panel in panels]
+    try:
+        await asyncio.wait_for(both_running.wait(), timeout=5)
+        assert len(started) == 2
+    finally:
+        resume.set()
+        await asyncio.gather(*tasks)
+    assert len(set(started)) == len(panels)
+
+
 async def test_schedule_recovery_restart_and_disable(hass, tmp_path, freezer, socket_enabled, aiohttp_server):
     calls = []
     raw = export(3)
