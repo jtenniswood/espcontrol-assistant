@@ -25,7 +25,7 @@ jobs:
         include:
           - ha: "2026.8.0"
             requirements: requirements-test-min.txt
-          - ha: "2026.12.2"
+          - ha: "2026.12.3"
             requirements: requirements-test.txt
     steps:
       - uses: actions/checkout@v7
