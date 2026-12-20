@@ -90,15 +90,21 @@ def _entity_name(
 
 
 def _location(
+    entity_id: str,
     entry: er.RegistryEntry | None,
     device_registry: dr.DeviceRegistry,
     area_registry: ar.AreaRegistry,
 ) -> tuple[str | None, str | None]:
-    if entry is None:
-        return None, None
-    device = device_registry.async_get(entry.device_id) if entry.device_id else None
+    device = (
+        device_registry.async_get(entry.device_id) if entry and entry.device_id else None
+    )
     device_name = (device.name_by_user or device.name) if device else None
-    area_id = entry.area_id or (device.area_id if device else None)
+    # The picker uses the device name as its second line.
+    if not device_name and (
+        entity_id.startswith("group.") or (entry and entry.platform == "group")
+    ):
+        device_name = "Group"
+    area_id = (entry.area_id if entry else None) or (device.area_id if device else None)
     area = area_registry.async_get_area(area_id) if area_id else None
     return device_name, area.name if area else None
 
@@ -140,7 +146,9 @@ def _record_for_entity(
 ) -> EntityRecord:
     """Materialize the allowed metadata only for the selected page."""
     attributes = state.attributes if state else {}
-    device_name, area_name = _location(entry, device_registry, area_registry)
+    device_name, area_name = _location(
+        entity_id, entry, device_registry, area_registry
+    )
     return EntityRecord(
         entity_id=entity_id,
         domain=entity_id.split(".", 1)[0],
@@ -196,7 +204,9 @@ def build_entity_catalog(
             state = hass.states.get(entity_id)
             name = _entity_name(entity_id, entry, state)
             if search or area is not None:
-                device_name, area_name = _location(entry, device_registry, area_registry)
+                device_name, area_name = _location(
+                    entity_id, entry, device_registry, area_registry
+                )
                 if area is not None and area_name != area:
                     continue
                 if search == SPEAKER_DISCOVERY_QUERY:

@@ -31,7 +31,7 @@ def _entry(
     )
 
 
-def _hass() -> SimpleNamespace:
+def _hass(*extra_states: SimpleNamespace) -> SimpleNamespace:
     entries = {
         "light.kitchen": _entry(
             name="Kitchen Lights", device_id="lamp-1", area_id="kitchen"
@@ -54,6 +54,7 @@ def _hass() -> SimpleNamespace:
     states = {
         state.entity_id: state
         for state in (
+            *extra_states,
             _state("light.kitchen", brightness=255),
             _state("light.hidden"),
             _state("sensor.unregistered", "unavailable", friendly_name="Garage Air"),
@@ -112,6 +113,22 @@ def test_catalog_unions_states_and_registry_and_applies_visibility_defaults() ->
     assert records[1]["area_name"] == "Kitchen"
     assert records[1]["device_name"] == "Kitchen Lamp"
     assert records[0]["available"] is False
+
+
+def test_group_sublabel_in_results_and_search() -> None:
+    hass, entries, devices, areas = _hass(
+        _state("group.upstairs", friendly_name="Upstairs")
+    )
+    light = entries["light.kitchen"]
+    light.platform = "group"
+    light.device_id = None
+
+    records, _ = _catalog(hass, entries, devices, areas, query="group")
+    assert [(row["name"], row["device_name"], row["area_name"]) for row in records] == [
+        ("Kitchen Lights", "Group", "Kitchen"),
+        ("Upstairs", "Group", None),
+    ]
+    assert all(row["device_id"] is None for row in records)
 
 
 def test_catalog_can_include_hidden_and_disabled_registry_entities() -> None:
