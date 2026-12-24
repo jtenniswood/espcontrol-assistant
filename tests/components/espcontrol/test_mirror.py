@@ -60,7 +60,7 @@ def copy_id(hass, panel, source):
 def mirrored_entries(registry, panel):
     return [
         entry for entry in er.async_entries_for_config_entry(registry, panel.entry_id)
-        if entry.translation_key != "last_panel_backup"
+        if entry.translation_key not in ("last_panel_backup", "energy_dashboard")
     ]
 
 

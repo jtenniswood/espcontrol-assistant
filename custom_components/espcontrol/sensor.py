@@ -25,6 +25,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_DEVICE_ID, DOMAIN
+from .energy_sensor import EnergyDashboard
 from .mirror import EspControlMirror, async_setup_mirrors
 from .speaker_group import SPEAKER_GROUP, SpeakerDiscoverySensor
 
@@ -175,7 +176,7 @@ async def async_setup_entry(
     async_setup_mirrors(
         hass, entry, "sensor", EspControlSensorMirror, async_add_entities
     )
-    async_add_entities([PanelLastBackup(entry)])
+    async_add_entities([PanelLastBackup(entry), EnergyDashboard(entry)])
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type == SPEAKER_GROUP:
             async_add_entities(

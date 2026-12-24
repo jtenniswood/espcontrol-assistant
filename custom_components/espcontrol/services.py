@@ -16,6 +16,7 @@ from .catalog_contract import (
 )
 from .const import DOMAIN, SERVICE_SEARCH_ENTITIES
 from .device import find_esphome_device, parse_mac
+from .energy_sensor import dashboard_snapshot
 
 NATIVE = TRANSPORTS["native"]
 
@@ -72,6 +73,13 @@ def async_register_catalog_action(
 
     async def search_entities(call: ServiceCall) -> dict:
         values = dict(call.data)
+        if values["field"] == "energy_dashboard":
+            return {
+                NATIVE["version_key"]: CATALOG_PROTOCOL_VERSION,
+                "entities": [],
+                "next_cursor": None,
+                "energy": dashboard_snapshot(hass, values["device_id"]),
+            }
         if values["field"] == PANEL_ROOM_FIELD:
             return {
                 NATIVE["version_key"]: CATALOG_PROTOCOL_VERSION,
