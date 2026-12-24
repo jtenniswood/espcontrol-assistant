@@ -1,6 +1,10 @@
 {
   "domain": "espcontrol",
   "name": "EspControl Assistant",
+  "after_dependencies": [
+    "energy",
+    "recorder"
+  ],
   "codeowners": [
     "@jtenniswood"
   ],

@@ -2,3 +2,6 @@
 homeassistant==2026.12.3
 pytest-homeassistant==2026.12.3
 aioesphomeapi==46.35.1
+# Both HA test fixtures patch habluetooth.util.recover_adapter (removed in v10).
+habluetooth==7.2.1
+bluetooth-auto-recovery==1.6.4

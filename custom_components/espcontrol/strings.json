@@ -247,6 +247,9 @@
   },
   "entity": {
     "sensor": {
+      "energy_dashboard": {
+        "name": "Energy dashboard"
+      },
       "last_panel_backup": {
         "name": "Last panel backup"
       }
