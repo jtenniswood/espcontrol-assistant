@@ -3,4 +3,4 @@ homeassistant==2026.12.3
 pytest-homeassistant==2026.12.3
 aioesphomeapi==46.35.1
 # Match Home Assistant's Bluetooth fixture API in fresh test environments.
-habluetooth==7.2.1
+habluetooth==7.3.0
