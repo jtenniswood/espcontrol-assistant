@@ -103,7 +103,11 @@ after Hassfest, Marketplace repository validation, and both Home Assistant compa
 The **Release verified integration** workflow takes the major and minor version from the integration
 manifest and uses its run number as the patch version. For example, run 42 with
 manifest version `0.2.0` produces tag `0.2.42`. The Marketplace installs the attached
-`espcontrol-integration.zip`, whose manifest contains that same version.
+`espcontrol-assistant.zip` named in `hacs.json`. Its manifest contains that same
+version. Each new release also includes an identical `espcontrol-integration.zip`
+for existing clients and download links. The workflow checks both uploaded
+files against the built ZIP's SHA-256 digest before publishing. Older releases
+retain their original filenames.
 Pull requests build a preview ZIP and consume a run number, so published versions
 can have gaps. To retry a failed release, rerun the workflow for that commit.
 

@@ -2,3 +2,5 @@
 homeassistant==2026.8.0
 pytest-homeassistant-custom-component==0.13.354
 aioesphomeapi==45.6.1
+# Match Home Assistant's Bluetooth fixture API in fresh test environments.
+habluetooth==6.26.5

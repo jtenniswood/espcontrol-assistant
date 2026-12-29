@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Existing installs may still request the filename from their cached hacs.json.
+  LEGACY_FILENAME: espcontrol-integration.zip
+
 defaults:
   run:
     shell: bash
@@ -57,13 +61,16 @@ jobs:
           archive="$RUNNER_TEMP/$filename"
           (cd "$package_dir" && python3 -m zipfile -c "$archive" .)
           unzip -tq "$archive"
-          unzip -p "$archive" manifest.json | jq -e --arg version "$version" '.version == $version'
+          unzip -p "$archive" manifest.json | jq -e --arg version "$version" '.domain == "espcontrol" and .version == $version'
+          cp -- "$archive" "$RUNNER_TEMP/$LEGACY_FILENAME"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
-          name: espcontrol-integration
-          path: ${{ runner.temp }}/${{ steps.build.outputs.filename }}
+          name: espcontrol-assistant
+          path: |
+            ${{ runner.temp }}/${{ steps.build.outputs.filename }}
+            ${{ runner.temp }}/${{ env.LEGACY_FILENAME }}
           if-no-files-found: error
           overwrite: true
 
@@ -77,7 +84,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: espcontrol-integration
+          name: espcontrol-assistant
           path: ${{ runner.temp }}/release
       - name: Publish the tested commit with release notes
         working-directory: ${{ runner.temp }}/release
@@ -87,6 +94,8 @@ jobs:
           VERSION: ${{ needs.package.outputs.version }}
           FILENAME: ${{ needs.package.outputs.filename }}
         run: |
+          cmp -- "$FILENAME" "$LEGACY_FILENAME"
+          digest="sha256:$(sha256sum "$FILENAME" | cut -d' ' -f1)"
           tag_commit="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" \
             --jq ".[] | select(.ref == \"refs/tags/$VERSION\") | .object.sha")"
           if [[ -n "$tag_commit" && "$tag_commit" != "$GITHUB_SHA" ]]; then
@@ -107,5 +116,12 @@ jobs:
             gh release create "$VERSION" --target "$GITHUB_SHA" \
               --title "$VERSION" --generate-notes --draft
           fi
-          gh release upload "$VERSION" "$FILENAME" --clobber
+          gh release upload "$VERSION" "$FILENAME" "$LEGACY_FILENAME" --clobber
+
+          # Keep the release in draft until both download paths serve the tested bytes.
+          release_id="$(gh release view "$VERSION" --json databaseId --jq .databaseId)"
+          gh api "repos/$GH_REPO/releases/$release_id/assets" | jq -e \
+            --arg current "$FILENAME" --arg legacy "$LEGACY_FILENAME" --arg digest "$digest" \
+            'map(select(.state == "uploaded" and .digest == $digest) | .name) as $names
+             | ($names | index($current)) != null and ($names | index($legacy)) != null'
           gh release edit "$VERSION" --draft=false
