@@ -1,6 +1,6 @@
 # Keep these pins aligned with protocol/compatibility.json and the CI matrix.
 homeassistant==2026.12.4
-pytest-homeassistant==2026.12.3
+pytest-homeassistant==2026.12.4
 aioesphomeapi==46.36.0
 # Match Home Assistant's Bluetooth fixture API in fresh test environments.
-habluetooth==10.0.1
+habluetooth==7.2.1
